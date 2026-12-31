@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WA Road Train RAV Network Map</title>
+
+<!--
+  WA Road Train RAV Network Map
+  =============================
+  Single plain HTML file. Drop onto Cloudflare Pages and it works.
+
+  Data source : Main Roads Western Australia - Open Data Portal
+                36.5m Oversize Road Train Network With Conditions
+                (a standard, commonly-permitted road-train configuration in WA)
+                https://portal-mainroads.opendata.arcgis.com/datasets/mainroads::36-5m-oversize-road-train-network-with-conditions
+  License     : CC BY 4.0 (Main Roads WA)
+  Fetched at  : runtime, from ArcGIS Hub, by the user's browser
+  Date wired  : 2027-01-01
+
+  Why runtime fetch instead of inline bundle?
+    The full WA road-train network GeoJSON is several MB. Keeping it inline
+    bakes it into the HTML and locks the data to the day you built the file.
+    Fetching at runtime keeps this file tiny (~6 KB) and always current.
+
+  If you later want to BUNDLE INLINE instead (offline use, no CORS worries):
+    1. In a browser, open:
+       https://hub.arcgis.com/api/v3/datasets/mainroads::36-5m-oversize-road-train-network-with-conditions/downloads/data?format=geojson&spatialRefId=4326
+    2. Save the response as a .geojson file.
+    3. Paste the JSON into a <script> block as:  const RAV_DATA = { ... };
+    4. Replace the fetch() call below with:      loadLayer(RAV_DATA);
+    5. Update DATA_DATE below to the download date.
+
+  Want a different RAV network? Swap DATA_URL below for any of:
+    - 27.5m Oversize Road Train Network (base network)
+    - 36.5m Oversize Road Train Network (current default)
+    - 53.5m Oversize Road Train Network (triple road train)
+    - Road Train with Long Trailers
+  Pick the layer at https://portal-mainroads.opendata.arcgis.com and swap the slug.
+-->
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin="" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+        crossorigin=""></script>
+
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  #map { position: absolute; top: 0; bottom: 0; left: 0; right: 0; }
+
+  .panel {
+    background: rgba(255,255,255,0.95);
+    padding: 10px 12px;
+    border-radius: 6px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.25);
+    font-size: 13px;
+    line-height: 1.4;
+    max-width: 280px;
+  }
+  .panel strong { display: block; margin-bottom: 4px; }
+  .panel .swatch {
+    display: inline-block;
+    width: 22px;
+    height: 4px;
+    background: #16a34a;
+    vertical-align: middle;
+    margin-right: 6px;
+    border-radius: 2px;
+  }
+  .panel small { color: #555; display: block; margin-top: 4px; }
+
+  .disclaimer {
+    background: rgba(255, 241, 196, 0.95);
+    border-left: 3px solid #d97706;
+    padding: 8px 10px;
+    font-size: 12px;
+    max-width: 260px;
+    border-radius: 4px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.25);
+  }
+
+  .status {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    background: rgba(255,255,255,0.95);
+    padding: 12px 18px;
+    border-radius: 6px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+    font-size: 14px;
+    z-index: 1000;
+  }
+  .status.error { background: #fee; color: #900; border: 1px solid #f99; }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+<div id="status" class="status">Loading RAV network…</div>
+
+<script>
+  // ---- Config ----
+  const DATA_URL  = "https://hub.arcgis.com/api/v3/datasets/mainroads::36-5m-oversize-road-train-network-with-conditions/downloads/data?format=geojson&spatialRefId=4326";
+  const DATA_DATE = "2027-01-01"; // Date this map was last wired to the MRWA source
+
+  // ---- Map ----
+  const map = L.map('map', {
+    center: [-27, 121],
+    zoom: 5,
+    minZoom: 4,
+    maxZoom: 16
+  });
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    maxZoom: 19
+  }).addTo(map);
+
+  // ---- Legend (top-right) ----
+  const legend = L.control({ position: 'topright' });
+  legend.onAdd = function() {
+    const div = L.DomUtil.create('div', 'panel');
+    div.innerHTML =
+      '<strong>WA Road Train RAV Network</strong>' +
+      '<span class="swatch"></span>36.5m Road Train, with conditions' +
+      '<small>Source: Main Roads WA, CC BY 4.0</small>' +
+      '<small>Data wired: ' + DATA_DATE + '</small>';
+    L.DomEvent.disableClickPropagation(div);
+    return div;
+  };
+  legend.addTo(map);
+
+  // ---- Disclaimer (bottom-left) ----
+  const disclaimer = L.control({ position: 'bottomleft' });
+  disclaimer.onAdd = function() {
+    const div = L.DomUtil.create('div', 'disclaimer');
+    div.innerHTML = '<strong>Planning tool only.</strong> Verify every route with Main Roads WA before travel.';
+    L.DomEvent.disableClickPropagation(div);
+    return div;
+  };
+  disclaimer.addTo(map);
+
+  // ---- Status helper ----
+  const statusEl = document.getElementById('status');
+  function setStatus(msg, isError) {
+    if (!msg) { statusEl.style.display = 'none'; return; }
+    statusEl.style.display = 'block';
+    statusEl.textContent = msg;
+    statusEl.className = 'status' + (isError ? ' error' : '');
+  }
+
+  // ---- Load the GeoJSON ----
+  function loadLayer(data) {
+    const layer = L.geoJSON(data, {
+      style: {
+        color: '#16a34a',   // bold green
+        weight: 3,
+        opacity: 0.9
+      },
+      onEachFeature: function(feature, lyr) {
+        const p = feature.properties || {};
+        const name = p.ROAD_NAME || p.RoadName || p.NAME || p.Name || 'Road segment';
+        const from = p.SLK_FROM || p.FromSLK || '';
+        const to   = p.SLK_TO   || p.ToSLK   || '';
+        let html = '<strong>' + name + '</strong>';
+        if (from !== '' || to !== '') html += '<br>SLK ' + from + ' &rarr; ' + to;
+        lyr.bindPopup(html);
+      }
+    }).addTo(map);
+    setStatus(null);
+  }
+
+  fetch(DATA_URL)
+    .then(function(r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    })
+    .then(loadLayer)
+    .catch(function(err) {
+      console.error(err);
+      setStatus('Could not load the RAV network from Main Roads WA. Check your connection, or open the file source comment for the manual download URL.', true);
+    });
+</script>
+
+</body>
+</html>
