@@ -37,6 +37,9 @@ SOURCES = {
         "intersections": ("26a6cf84545a48d1a34b293628e03429", 75)}),
 }
 
+# Road train assembly areas: (ArcGIS item id, layer number)
+RTA_SOURCE = ("101ed41adefc4356a3122c0f79170d8b", 0)
+
 # Conditions that close a section to the vehicle on the button. Never routed on.
 CLOSED = {
     "2": r"prohibited for a category 2 b.double|for a rav category 2 - b double|exceeding \(?2[0-7](\.\d)? ?m.*not permitted|25m car carrier",
@@ -54,21 +57,39 @@ URL = "https://hub.arcgis.com/api/download/v1/items/%s/geojson?layers=%d"
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "index.html")
 
 
-def download(network, kind, item, layer):
+def fetch(item, layer):
     # The portal may answer with a "still preparing" message first, so retry.
     for attempt in range(10):
         with urllib.request.urlopen(URL % (item, layer), timeout=120) as r:
             data = json.load(r)
         if data.get("type") == "FeatureCollection" and data["features"]:
-            found = {f["properties"]["NETWORK"] for f in data["features"]}
-            if kind in ("COND", "GEN"):
-                found |= {f["properties"]["ACCESS_TYPE"] for f in data["features"]} ^ {kind}
-            if found != {network}:
-                raise SystemExit("Layer %d is %s, expected %s %s. Nothing changed." % (layer, found, network, kind))
             return data["features"]
         time.sleep(6)
     raise SystemExit("Main Roads WA did not return layer %d. index.html was not changed." % layer)
 
+
+def download(network, kind, item, layer):
+    features = fetch(item, layer)
+    found = {f["properties"]["NETWORK"] for f in features}
+    if kind in ("COND", "GEN"):
+        found |= {f["properties"]["ACCESS_TYPE"] for f in features} ^ {kind}
+    if found != {network}:
+        raise SystemExit("Layer %d is %s, expected %s %s. Nothing changed." % (layer, found, network, kind))
+    return features
+
+
+def assembly_areas():
+    """Road train assembly areas as GeoJSON points."""
+    out = []
+    for f in fetch(*RTA_SOURCE):
+        p = f["properties"]
+        if p["RTAA"] != "Yes":  # the layer also holds the odd plain truck bay
+            continue
+        name = re.sub(r"\s*(road train assembly area|rtaa)\s*$", "", p["IIT_DESC"], flags=re.I).title()
+        out.append({"type": "Feature", "properties": {"NAME": name}, "geometry": {
+            "type": "Point", "coordinates": [round(x, 5) for x in f["geometry"]["coordinates"][:2]]}})
+    print("Road train assembly areas: %d" % len(out))
+    return {"type": "FeatureCollection", "features": sorted(out, key=lambda f: f["properties"]["NAME"])}
 
 def simplify(points):
     """Douglas-Peucker, measured in metres."""
@@ -352,6 +373,8 @@ def main():
         text = json.dumps(data, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
         lines.append('RAV_DATA["%s"] = %s;' % (key, text))
         print("%s: %d sections, %.2f MB" % (network, len(data["sections"]), len(text.encode()) / 1e6))
+
+    lines.append("const RTA_DATA = %s;" % json.dumps(assembly_areas(), separators=(",", ":")).replace("</", "<\\/"))
 
     # Perth date, whatever machine this runs on.
     perth = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
