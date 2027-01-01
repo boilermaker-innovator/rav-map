@@ -20,7 +20,7 @@ TOLERANCE_M = 3
 SOURCES = {
     "2": ("Tandem Drive Network 2", ("65783aebb0c4475ba3505d82963e66c4", 36), ("84224c8f1499489b98e2d7e61269a96e", 37)),
     "6": ("Tandem Drive Network 6", ("8e7b022d2239473a9a469087b1fd5060", 56), ("8a95a27360764d1da173fa972c480b40", 57)),
-    "53.5": ("53.5m Oversize Road Train Network", ("2a36faf370954d65965db64d02a879ab", 705), ("acdfe3abfcb3440a981e5923d985a016", 706)),
+    "10": ("Tandem Drive Network 10", ("1b46c5348f1b47529521fc4d69190553", 76), ("b2aec0f0120143f48ca37ebb0ee81953", 77)),
 }
 URL = "https://hub.arcgis.com/api/download/v1/items/%s/geojson?layers=%d"
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "index.html")
