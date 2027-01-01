@@ -81,7 +81,7 @@
     #info { right: auto; width: 320px; }
   }
 
-  #classSelect {
+  #classSelect, #jumpSelect {
     flex: none; height: 44px; padding: 0 8px; border: 0; border-radius: 6px;
     background: #fff; color: #111; box-shadow: 0 1px 4px rgba(0,0,0,0.35);
     font: inherit; font-size: 16px; font-weight: 600; cursor: pointer;
@@ -130,12 +130,22 @@
   }
   #searchMsg:empty { display: none; }
 
-  /* Very narrow phones: vehicle class on its own row above the search box */
-  @media (max-width: 359px) {
+  #classSelect { margin-right: auto; }
+  #searchForm { margin-left: 0; }
+
+  /* Phones: dropdowns and ? on the first row, full-width search on the second */
+  @media (max-width: 699px) {
     #topbar { flex-wrap: wrap; }
-    #classSelect, #searchForm { flex: 1 0 100%; margin: 0; }
+    #classSelect { order: 1; flex: 1 1 0; min-width: 0; margin: 0; }
+    #jumpSelect { order: 2; flex: 0 1 110px; min-width: 0; }
+    #helpBtn { order: 3; }
+    #searchForm { order: 4; flex: 1 0 100%; }
     #searchMsg { margin-left: 56px; } /* clear of the zoom buttons */
     .leaflet-top { top: calc(112px + env(safe-area-inset-top)); }
+  }
+  @media (max-width: 359px) {
+    #classSelect, #jumpSelect { font-size: 14px; padding: 0 4px; }
+    #jumpSelect { flex-basis: 84px; }
   }
 </style>
 </head>
@@ -144,6 +154,9 @@
 <div id="map"></div>
 <div id="topbar">
 <select id="classSelect" aria-label="Vehicle class">
+</select>
+<select id="jumpSelect" aria-label="Jump to a town">
+  <option value="">Jump to:</option>
 </select>
 <form id="searchForm" role="search" autocomplete="off">
   <div class="search-row">
@@ -215,10 +228,12 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
     maxZoom: 19
   }).addTo(map);
 
+  const TOP_SPACE = window.innerWidth < 700 ? 122 : 70; // the top bar is two rows on phones
+
   // Space taken by the overlays, so popups and searches land in the clear area.
   function overlayPadding() {
     return {
-      paddingTopLeft: [62, 70],
+      paddingTopLeft: [62, TOP_SPACE],
       paddingBottomRight: [20, document.getElementById('info').offsetHeight + 40]
     };
   }
@@ -304,7 +319,7 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
     return L.geoJSON(toGeoJSON(RAV_DATA[key]), { style: lineStyle })
       .bindPopup(function(l) { return popupHtml(key, l.feature.properties); }, {
         maxWidth: Math.min(240, window.innerWidth - 145), maxHeight: Math.min(260, window.innerHeight - 370),
-        autoPanPaddingTopLeft: [62, window.innerWidth < 360 ? 114 : 70], autoPanPaddingBottomRight: [10, 145]
+        autoPanPaddingTopLeft: [62, TOP_SPACE], autoPanPaddingBottomRight: [10, 145]
       });
   }
 
@@ -376,6 +391,38 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
     return true;
   }
 
+  // Freight destinations for the "Jump to" list. Coordinates are stored here so
+  // jumping is instant and the ports and Muchea RTA, which are not towns, work too.
+  const PLACES = [
+    ['Perth', -31.9522, 115.8614], ['Fremantle Port', -32.0480, 115.7390], ['Kewdale', -31.9789, 115.9516],
+    ['Muchea RTA', -31.5706, 115.9929], ['Mundijong', -32.2922, 115.9856], ['Geraldton', -28.7790, 114.6146],
+    ['Geraldton Port', -28.7780, 114.6000], ['Carnarvon', -24.8826, 113.6571], ['Exmouth', -21.9306, 114.1209],
+    ['Karratha', -20.7377, 116.8463], ['Port Hedland', -20.3122, 118.6106], ['Broome', -17.9554, 122.2392],
+    ['Derby', -17.3030, 123.6286], ['Kununurra', -15.7783, 128.7421], ['Tom Price', -22.6939, 117.7931],
+    ['Newman', -23.3564, 119.7355], ['Paraburdoo', -23.2042, 117.6697], ['Meekatharra', -26.5933, 118.4956],
+    ['Mt Magnet', -28.0610, 117.8465], ['Kalgoorlie', -30.7461, 121.4742], ['Esperance', -33.8592, 121.8916],
+    ['Albany', -35.0269, 117.8837], ['Bunbury', -33.3271, 115.6414], ['Busselton', -33.6525, 115.3455],
+    ['Manjimup', -34.2412, 116.1456], ['Collie', -33.3621, 116.1562], ['Narrogin', -32.9328, 117.1776],
+    ['Merredin', -31.4809, 118.2745]
+  ];
+
+  function showPlace(name, lat, lon) {
+    map.setView([lat, lon], 12);
+    searchMsg.textContent = 'Showing ' + name;
+  }
+
+  const jumpSelect = document.getElementById('jumpSelect');
+  PLACES.forEach(function(place, i) { jumpSelect.add(new Option(place[0], i)); });
+  jumpSelect.addEventListener('change', function() {
+    const place = PLACES[jumpSelect.value];
+    jumpSelect.value = ''; // back to "Jump to:", so the same place can be picked again
+    if (!place) return;
+    clearSearch();
+    searchInput.value = '';
+    map.closePopup();
+    showPlace.apply(null, place);
+  });
+
   function findTown(query) {
     const params = new URLSearchParams({
       q: query, format: 'json', limit: 1, countrycodes: 'au',
@@ -400,13 +447,14 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
       if (!findRoad(query)) searchMsg.textContent = NO_MATCH;
       return;
     }
+    const known = PLACES.find(function(place) { return norm(place[0]) === norm(query); });
+    if (known) { showPlace.apply(null, known); return; }
     const id = searchId;
     searchMsg.textContent = 'Searching\u2026';
     findTown(query).then(function(results) {
       if (id !== searchId) return;
       if (results.length) {
-        map.setView([+results[0].lat, +results[0].lon], 12);
-        searchMsg.textContent = 'Showing ' + results[0].display_name.split(',')[0];
+        showPlace(results[0].display_name.split(',')[0], +results[0].lat, +results[0].lon);
       } else if (!findRoad(query)) {
         searchMsg.textContent = NO_MATCH;
       }
