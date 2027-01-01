@@ -59,11 +59,11 @@
   #legend summary { cursor: pointer; min-height: 44px; }
   #legend .key { display: flex; gap: 14px; margin-top: 2px; }
   #legend p { margin: 6px 0 2px; }
-  #legend .swatch {
+  .swatch {
     display: inline-block; width: 22px; height: 4px; border-radius: 2px;
     background: #16a34a; vertical-align: middle; margin-right: 6px;
   }
-  #legend .swatch.limited { background: #ea580c; }
+  .swatch.limited { background: #ea580c; }
   .conds { margin-top: 6px; }
   .conds ul { margin: 2px 0 0; padding-left: 16px; }
   #legend small { display: block; color: #444; font-size: 12px; margin-top: 2px; }
@@ -85,6 +85,28 @@
     flex: none; height: 44px; padding: 0 8px; border: 0; border-radius: 6px;
     background: #fff; color: #111; box-shadow: 0 1px 4px rgba(0,0,0,0.35);
     font: inherit; font-size: 16px; font-weight: 600; cursor: pointer;
+  }
+
+  /* Help */
+  #helpBtn {
+    flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 6px;
+    background: #fff; color: #166534; box-shadow: 0 1px 4px rgba(0,0,0,0.35);
+    font: inherit; font-size: 22px; font-weight: 700; cursor: pointer;
+  }
+  #help {
+    width: min(400px, calc(100vw - 32px)); max-height: calc(100vh - 48px); box-sizing: border-box;
+    padding: 0; border: 0; border-radius: 10px; color: #111; font-size: 16px; line-height: 1.4;
+  }
+  #help::backdrop { background: rgba(0,0,0,0.5); }
+  .help-body { padding: 12px 16px 16px; }
+  .help-head { display: flex; align-items: center; justify-content: space-between; }
+  .help-head h2 { margin: 0; font-size: 20px; }
+  #helpClose { width: 44px; height: 44px; margin-right: -10px; border: 0; background: none; font-size: 28px; cursor: pointer; }
+  #help ul { margin: 4px 0 14px; padding-left: 20px; }
+  #help li { margin-bottom: 9px; }
+  #helpOk {
+    width: 100%; height: 48px; border: 0; border-radius: 6px; cursor: pointer;
+    background: #166534; color: #fff; font: inherit; font-weight: 600;
   }
 
   /* Search box */
@@ -133,7 +155,25 @@
   </div>
   <div id="searchMsg" role="status"></div>
 </form>
+<button id="helpBtn" type="button" aria-label="How to use this map">?</button>
 </div>
+<dialog id="help" aria-labelledby="helpTitle">
+  <div class="help-body">
+    <div class="help-head">
+      <h2 id="helpTitle">How to use</h2>
+      <button id="helpClose" type="button" aria-label="Close">&times;</button>
+    </div>
+    <ul>
+      <li>Pick your vehicle from the dropdown (top-left). The box at the bottom shows its length and mass limit.</li>
+      <li><i class="swatch"></i><strong>Green roads</strong> = you're allowed, no conditions.</li>
+      <li><i class="swatch limited"></i><strong>Orange roads</strong> = you're allowed, but tap for conditions.</li>
+      <li><strong>No colour</strong> = NOT approved for that road with that vehicle.</li>
+      <li>Search for a town or road (box at the top), or pick one from "Jump to".</li>
+      <li>Always verify with Main Roads before travel.</li>
+    </ul>
+    <button id="helpOk" type="button">Got it</button>
+  </div>
+</dialog>
 <div id="info">
   <details id="legend">
     <summary>
@@ -382,6 +422,25 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
   });
   classSelect.addEventListener('change', function() { showClass(classSelect.value); });
   showClass(classSelect.value); // the browser may restore an earlier choice on reload
+
+  // ---- Help panel ----
+  // Opens by itself on the first visit only. localStorage can throw when a
+  // browser blocks site data, in which case the panel just opens each time.
+  const help = document.getElementById('help');
+  const HELP_KEY = 'rav-map-help-seen';
+  function helpSeen() {
+    try { return localStorage.getItem(HELP_KEY) === '1'; } catch (e) { return false; }
+  }
+  function closeHelp() { help.close(); }
+  help.addEventListener('close', function() {
+    try { localStorage.setItem(HELP_KEY, '1'); } catch (e) { /* nothing to remember it with */ }
+  });
+  // The dialog has no padding, so a tap on the element itself is a tap on the backdrop.
+  help.addEventListener('click', function(e) { if (e.target === help) closeHelp(); });
+  document.getElementById('helpClose').addEventListener('click', closeHelp);
+  document.getElementById('helpOk').addEventListener('click', closeHelp);
+  document.getElementById('helpBtn').addEventListener('click', function() { help.showModal(); });
+  if (!helpSeen()) help.showModal();
 </script>
 
 </body>
