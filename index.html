@@ -64,6 +64,7 @@
     background: #16a34a; vertical-align: middle; margin-right: 6px;
   }
   .swatch.limited { background: #ea580c; }
+  .town-label { font-size: 15px; font-weight: 700; color: #111; padding: 4px 9px; }
   .conds { margin-top: 6px; }
   .conds ul { margin: 2px 0 0; padding-left: 16px; }
   #legend small { display: block; color: #444; font-size: 12px; margin-top: 2px; }
@@ -298,7 +299,7 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
     activeLayer.setStyle(lineStyle);
     highlighted.forEach(function(l) { l.setStyle(HIT_STYLE); });
   });
-  const HIT_STYLE = { weight: 8, opacity: 1 }; // thicker only: colour must still show conditions
+  const HIT_STYLE = { weight: 7, opacity: 1 }; // thicker only: colour must still show conditions
   const classSelect = document.getElementById('classSelect');
   const builtLayers = {}; // each class is built once, the first time it is shown
   let activeLayer = null;
@@ -325,7 +326,8 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
 
   function showClass(key) {
     if (activeLayer) {
-      clearSearch();
+      clearRoad(); // a town pin stays, so vehicles can be compared at the same place
+      searchMsg.textContent = '';
       map.closePopup();
       map.removeLayer(activeLayer);
     }
@@ -351,16 +353,24 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
   let searchId = 0;
   map.on('popupopen', function() { searchMsg.textContent = ''; }); // keep popups readable
   let highlighted = [];
+  let halo = null;       // blue glow under a found road
+  let townMarker = null; // labelled pin on a found town
 
   function norm(v) {
     return String(v || '').toLowerCase().replace(/['\u2019.]/g, '').split(/[^a-z0-9]+/)
       .filter(Boolean).map(function(w) { return Object.hasOwn(ABBREV, w) ? ABBREV[w] : w; }).join(' ');
   }
 
-  function clearSearch() {
-    searchId++;
+  function clearRoad() {
     highlighted.forEach(function(l) { activeLayer.resetStyle(l); });
     highlighted = [];
+    if (halo) { map.removeLayer(halo); halo = null; }
+  }
+
+  function clearSearch() {
+    searchId++;
+    clearRoad();
+    if (townMarker) { map.removeLayer(townMarker); townMarker = null; }
     searchMsg.textContent = '';
   }
 
@@ -385,6 +395,11 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
       names.add(l.feature.properties.ROAD_NAME);
     });
     highlighted = hits;
+    // The glow goes underneath, so green and orange still show on the road itself.
+    halo = L.geoJSON(hits.map(function(l) { return l.feature; }), {
+      interactive: false,
+      style: { color: '#1d4ed8', weight: 18, opacity: 0.55 }
+    }).addTo(map).bringToBack();
     map.fitBounds(bounds, Object.assign({ maxZoom: 14 }, overlayPadding()));
     searchMsg.textContent = names.size === 1 ? 'Showing ' + names.values().next().value
                                              : 'Showing ' + names.size + ' matching roads';
@@ -408,6 +423,8 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
 
   function showPlace(name, lat, lon) {
     map.setView([lat, lon], 12);
+    townMarker = L.marker([lat, lon], { interactive: false, keyboard: false }).addTo(map)
+      .bindTooltip(esc(name), { permanent: true, direction: 'top', offset: [-15, -14], className: 'town-label' });
     searchMsg.textContent = 'Showing ' + name;
   }
 
