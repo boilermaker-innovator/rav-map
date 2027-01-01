@@ -81,6 +81,28 @@
     box-shadow: 0 1px 4px rgba(0,0,0,0.25);
   }
 
+  /* Search box */
+  #searchForm {
+    position: absolute; top: 10px; right: 10px; z-index: 1000;
+    width: 260px; margin: 0;
+  }
+  .search-row { display: flex; box-shadow: 0 1px 4px rgba(0,0,0,0.35); border-radius: 6px; }
+  #searchInput {
+    flex: 1; min-width: 0; height: 44px; box-sizing: border-box;
+    border: 0; border-radius: 6px 0 0 6px; padding: 0 10px;
+    font: inherit; font-size: 16px; /* 16px stops iOS zooming the page on focus */
+  }
+  #searchBtn {
+    width: 48px; height: 44px; border: 0; border-radius: 0 6px 6px 0;
+    background: #166534; color: #fff; cursor: pointer;
+  }
+  #searchMsg {
+    margin-top: 6px; padding: 8px 10px; border-radius: 6px;
+    background: rgba(255,255,255,0.97); box-shadow: 0 1px 4px rgba(0,0,0,0.25);
+    font-size: 13px;
+  }
+  #searchMsg:empty { display: none; }
+
   .status {
     position: absolute;
     top: 50%; left: 50%;
@@ -98,6 +120,16 @@
 <body>
 
 <div id="map"></div>
+<form id="searchForm" role="search" autocomplete="off">
+  <div class="search-row">
+    <input id="searchInput" type="search" enterkeyhint="search"
+           placeholder="Road or town" aria-label="Search for a road or town">
+    <button id="searchBtn" type="submit" aria-label="Search">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M12.5 12.5 18 18"/></svg>
+    </button>
+  </div>
+  <div id="searchMsg" role="status"></div>
+</form>
 <div id="status" class="status">Loading RAV network…</div>
 
 <script>
@@ -118,8 +150,8 @@
     maxZoom: 19
   }).addTo(map);
 
-  // ---- Legend (top-right) ----
-  const legend = L.control({ position: 'topright' });
+  // ---- Legend (bottom-right) ----
+  const legend = L.control({ position: 'bottomright' });
   legend.onAdd = function() {
     const div = L.DomUtil.create('div', 'panel');
     div.innerHTML =
@@ -159,13 +191,13 @@
   function fmtSlk(v) { return Number(v).toFixed(2); }
 
   // ---- Load the GeoJSON ----
+  const LINE_STYLE = { color: '#16a34a', weight: 3, opacity: 0.9 };
+  const HIT_STYLE  = { color: '#be185d', weight: 6, opacity: 1 };
+  let activeLayer = null;
+
   function loadLayer(data) {
-    const layer = L.geoJSON(data, {
-      style: {
-        color: '#16a34a',   // bold green
-        weight: 3,
-        opacity: 0.9
-      },
+    activeLayer = L.geoJSON(data, {
+      style: LINE_STYLE,
       onEachFeature: function(feature, lyr) {
         const p = feature.properties || {};
         // Real MRWA fields are START_SLK / END_SLK (not SLK_FROM / SLK_TO).
@@ -179,6 +211,102 @@
     }).addTo(map);
     setStatus(null);
   }
+
+  // ---- Search ----
+  // Roads are matched against the active layer. Towns go to Nominatim, only on
+  // submit (its usage policy forbids search-as-you-type).
+  const searchInput = document.getElementById('searchInput');
+  const searchMsg = document.getElementById('searchMsg');
+  const NO_MATCH = 'No match \u2014 try a road on the selected network';
+  const ABBREV = {
+    highway: 'hwy', road: 'rd', street: 'st', avenue: 'av', ave: 'av', drive: 'dr',
+    freeway: 'fwy', terrace: 'tce', parade: 'pde', crescent: 'cr', cres: 'cr',
+    court: 'ct', place: 'pl', boulevard: 'bvd', blvd: 'bvd', lane: 'ln',
+    track: 'trk', mount: 'mt', saint: 'st', north: 'n', south: 's', east: 'e', west: 'w'
+  };
+  const ROAD_WORD = / (hwy|rd|st|av|dr|fwy|tce|pde|cr|ct|pl|bvd|ln|trk|way|bypass|link|loop)( [nsew])?$/;
+  let searchId = 0;
+  let highlighted = [];
+
+  function norm(v) {
+    return String(v || '').toLowerCase().replace(/['\u2019.]/g, '').split(/[^a-z0-9]+/)
+      .filter(Boolean).map(function(w) { return Object.hasOwn(ABBREV, w) ? ABBREV[w] : w; }).join(' ');
+  }
+
+  function clearSearch() {
+    searchId++;
+    highlighted.forEach(function(l) { l.setStyle(LINE_STYLE); });
+    highlighted = [];
+    searchMsg.textContent = '';
+  }
+
+  // Returns true if the road was found on the active layer.
+  function findRoad(query) {
+    const q = norm(query);
+    if (!activeLayer || !q) return false;
+    const exact = [], partial = [];
+    activeLayer.eachLayer(function(l) {
+      if (!l.getBounds) return;
+      const name = ' ' + norm(l.feature.properties.ROAD_NAME) + ' ';
+      if (name === ' ' + q + ' ') exact.push(l);
+      else if (name.indexOf(' ' + q) !== -1) partial.push(l);
+    });
+    const hits = exact.length ? exact : partial;
+    if (!hits.length) return false;
+    const bounds = L.latLngBounds([]);
+    const names = new Set();
+    hits.forEach(function(l) {
+      l.setStyle(HIT_STYLE).bringToFront();
+      bounds.extend(l.getBounds());
+      names.add(l.feature.properties.ROAD_NAME);
+    });
+    highlighted = hits;
+    map.fitBounds(bounds, { maxZoom: 14, padding: [30, 30] });
+    searchMsg.textContent = names.size === 1 ? 'Showing ' + names.values().next().value
+                                             : 'Showing ' + names.size + ' matching roads';
+    return true;
+  }
+
+  function findTown(query) {
+    const params = new URLSearchParams({
+      q: query, format: 'json', limit: 1, countrycodes: 'au',
+      featureType: 'settlement', viewbox: '112.5,-13.5,129.1,-35.5', bounded: 1
+    });
+    return fetch('https://nominatim.openstreetmap.org/search?' + params)
+      .then(function(r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      });
+  }
+
+  document.getElementById('searchForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    const query = searchInput.value.trim();
+    clearSearch();
+    if (!query) return;
+    searchInput.blur(); // closes the phone keyboard
+    // "... Rd" / "... Hwy" can only be a road. Anything else tries towns first,
+    // so "Geraldton" finds the town rather than Geraldton-Mt Magnet Rd.
+    if (ROAD_WORD.test(' ' + norm(query))) {
+      if (!findRoad(query)) searchMsg.textContent = NO_MATCH;
+      return;
+    }
+    const id = searchId;
+    searchMsg.textContent = 'Searching\u2026';
+    findTown(query).then(function(results) {
+      if (id !== searchId) return;
+      if (results.length) {
+        map.setView([+results[0].lat, +results[0].lon], 12);
+        searchMsg.textContent = 'Showing ' + results[0].display_name.split(',')[0];
+      } else if (!findRoad(query)) {
+        searchMsg.textContent = NO_MATCH;
+      }
+    }).catch(function(err) {
+      if (id !== searchId) return;
+      console.error(err);
+      if (!findRoad(query)) searchMsg.textContent = 'Town search is unavailable right now \u2014 try a road name';
+    });
+  });
 
   fetch(DATA_URL)
     .then(function(r) {
