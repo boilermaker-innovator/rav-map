@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>WA Road Train RAV Network Map</title>
 
 <!--
@@ -48,43 +48,44 @@
 
 <style>
   html, body { margin: 0; padding: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  #map { position: absolute; top: 0; bottom: 0; left: 0; right: 0; }
+  #map { position: fixed; inset: 0; }
 
-  .panel {
-    background: rgba(255,255,255,0.95);
-    padding: 10px 12px;
-    border-radius: 6px;
-    box-shadow: 0 1px 4px rgba(0,0,0,0.25);
-    font-size: 13px;
-    line-height: 1.4;
-    max-width: 280px;
+  /* Mobile-first overlay: one bar across the top, one block across the bottom. */
+  #topbar {
+    position: fixed; z-index: 1000; display: flex; gap: 8px; align-items: flex-start;
+    justify-content: space-between; pointer-events: none;
+    top: calc(8px + env(safe-area-inset-top)); left: 8px; right: 8px;
   }
-  .panel strong { display: block; margin-bottom: 4px; }
-  .panel .swatch {
-    display: inline-block;
-    width: 22px;
-    height: 4px;
-    background: #16a34a;
-    vertical-align: middle;
-    margin-right: 6px;
-    border-radius: 2px;
+  #topbar > * { pointer-events: auto; }
+  #info {
+    position: fixed; z-index: 1000; left: 8px; right: 8px;
+    bottom: calc(24px + env(safe-area-inset-bottom)); /* leaves the map credits visible */
+    background: rgba(255,255,255,0.96); border-radius: 6px; overflow: hidden;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.3); font-size: 12px; line-height: 1.35;
   }
-  .panel small { color: #555; display: block; margin-top: 4px; }
+  #legend { padding: 7px 10px; }
+  #legend .swatch {
+    display: inline-block; width: 22px; height: 4px; border-radius: 2px;
+    background: #16a34a; vertical-align: middle; margin-right: 6px;
+  }
+  #legend small { display: block; color: #444; font-size: 12px; margin-top: 2px; }
+  #disclaimer { background: #fff1c4; border-left: 4px solid #d97706; padding: 7px 10px; }
 
-  .disclaimer {
-    background: rgba(255, 241, 196, 0.95);
-    border-left: 3px solid #d97706;
-    padding: 8px 10px;
-    font-size: 12px;
-    max-width: 260px;
-    border-radius: 4px;
-    box-shadow: 0 1px 4px rgba(0,0,0,0.25);
+  /* Leaflet: 44px touch targets, zoom buttons below the top bar */
+  .leaflet-top { top: calc(60px + env(safe-area-inset-top)); }
+  .leaflet-left .leaflet-control { margin-left: 8px; margin-top: 0; }
+  .leaflet-bottom { bottom: env(safe-area-inset-bottom); }
+  .leaflet-container .leaflet-control-zoom a { width: 44px; height: 44px; line-height: 44px; }
+  .leaflet-container a.leaflet-popup-close-button { width: 44px; height: 44px; line-height: 44px; }
+  .leaflet-popup-content { margin-right: 46px; min-height: 30px; }
+
+  @media (min-width: 700px) {
+    #info { right: auto; width: 320px; }
   }
 
   /* Search box */
   #searchForm {
-    position: absolute; top: 10px; right: 10px; z-index: 1000;
-    width: 260px; margin: 0;
+    flex: 0 1 300px; min-width: 0; margin: 0 0 0 auto;
   }
   .search-row { display: flex; box-shadow: 0 1px 4px rgba(0,0,0,0.35); border-radius: 6px; }
   #searchInput {
@@ -120,6 +121,7 @@
 <body>
 
 <div id="map"></div>
+<div id="topbar">
 <form id="searchForm" role="search" autocomplete="off">
   <div class="search-row">
     <input id="searchInput" type="search" enterkeyhint="search"
@@ -130,6 +132,14 @@
   </div>
   <div id="searchMsg" role="status"></div>
 </form>
+</div>
+<div id="info">
+  <div id="legend">
+    <span class="swatch"></span><strong id="legendName"></strong>
+    <small>Data downloaded: <span id="dataDate"></span> &middot; Main Roads WA, CC BY 4.0</small>
+  </div>
+  <div id="disclaimer"><strong>Planning tool only.</strong> Verify with Main Roads WA before travel.</div>
+</div>
 <div id="status" class="status">Loading RAV network…</div>
 
 <script>
@@ -142,37 +152,14 @@
     center: [-27, 121],
     zoom: 5,
     minZoom: 4,
-    maxZoom: 16
+    maxZoom: 16,
+    renderer: L.canvas({ tolerance: 12 }) // canvas is fast on phones; tolerance makes thin lines tappable
   });
 
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     maxZoom: 19
   }).addTo(map);
-
-  // ---- Legend (bottom-right) ----
-  const legend = L.control({ position: 'bottomright' });
-  legend.onAdd = function() {
-    const div = L.DomUtil.create('div', 'panel');
-    div.innerHTML =
-      '<strong>WA Road Train RAV Network</strong>' +
-      '<span class="swatch"></span>36.5m Road Train, with conditions' +
-      '<small>Source: Main Roads WA, CC BY 4.0</small>' +
-      '<small>Data wired: ' + DATA_DATE + '</small>';
-    L.DomEvent.disableClickPropagation(div);
-    return div;
-  };
-  legend.addTo(map);
-
-  // ---- Disclaimer (bottom-left) ----
-  const disclaimer = L.control({ position: 'bottomleft' });
-  disclaimer.onAdd = function() {
-    const div = L.DomUtil.create('div', 'disclaimer');
-    div.innerHTML = '<strong>Planning tool only.</strong> Verify every route with Main Roads WA before travel.';
-    L.DomEvent.disableClickPropagation(div);
-    return div;
-  };
-  disclaimer.addTo(map);
 
   // ---- Status helper ----
   const statusEl = document.getElementById('status');
@@ -183,8 +170,18 @@
     statusEl.className = 'status' + (isError ? ' error' : '');
   }
 
+  // Space taken by the overlays, so popups and searches land in the clear area.
+  function overlayPadding() {
+    return {
+      paddingTopLeft: [62, 70],
+      paddingBottomRight: [20, document.getElementById('info').offsetHeight + 40]
+    };
+  }
+
   // ---- Popup helpers ----
   const RAV_CLASS = '36.5m Road Train';
+  document.getElementById('legendName').textContent = RAV_CLASS;
+  document.getElementById('dataDate').textContent = DATA_DATE;
   function esc(v) {
     return String(v).replace(/[&<>"']/g, function(c) { return '&#' + c.charCodeAt(0) + ';'; });
   }
@@ -206,7 +203,7 @@
         const html = '<strong>' + esc(p.ROAD_NAME || 'Unnamed road') + '</strong>' +
           '<br>RAV class: ' + esc(RAV_CLASS) +
           '<br>SLK: ' + (hasSlk ? fmtSlk(p.START_SLK) + ' &rarr; ' + fmtSlk(p.END_SLK) + ' km' : 'not recorded');
-        lyr.bindPopup(html);
+        lyr.bindPopup(html, { autoPanPaddingTopLeft: [62, 70], autoPanPaddingBottomRight: [10, 130] });
       }
     }).addTo(map);
     setStatus(null);
@@ -261,7 +258,7 @@
       names.add(l.feature.properties.ROAD_NAME);
     });
     highlighted = hits;
-    map.fitBounds(bounds, { maxZoom: 14, padding: [30, 30] });
+    map.fitBounds(bounds, Object.assign({ maxZoom: 14 }, overlayPadding()));
     searchMsg.textContent = names.size === 1 ? 'Showing ' + names.values().next().value
                                              : 'Showing ' + names.size + ' matching roads';
     return true;
