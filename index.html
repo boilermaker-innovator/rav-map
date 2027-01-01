@@ -38,6 +38,10 @@
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
         crossorigin=""></script>
 
+<script src="https://unpkg.com/@turf/turf@7.5.1/turf.min.js"
+        integrity="sha256-26AENYSXPOfAx+N1irmm+c0wrn1l46l6eTHYb2ZOkq4="
+        crossorigin=""></script>
+
 <style>
   html, body { margin: 0; padding: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   #map { position: fixed; inset: 0; }
@@ -338,6 +342,106 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
     activeLayer.setStyle(lineStyle).addTo(map); // zoom may have changed since it was built
     document.getElementById('legendName').textContent = CLASSES[key].label;
     document.getElementById('legendDetail').textContent = CLASSES[key].detail;
+  }
+
+  // ---- Road graph ----
+  // Nodes are the points where roads meet or end. Main Roads' lines share exact
+  // junction points, and tools/refresh-data.py has already joined the few road ends
+  // that stop just short, so matching coordinates is enough here.
+  // Direction e*2 drives edge e from a to b, and e*2+1 from b to a.
+  const graphs = {}; // one per vehicle class, built the first time it is needed
+  const RAMP = / (on|off) to /; // "A Rd on to B Fwy" ramps are one-way, drawn in the direction of travel
+  const MAX_ACCESS_KM = 10; // a town further than this from the network is not on it
+
+  function coordKey(c) { return Math.round(c[0] * 1e5) + ',' + Math.round(c[1] * 1e5); }
+
+  function getGraph(key) { return graphs[key] || (graphs[key] = buildGraph(key)); }
+
+  function buildGraph(key) {
+    const data = RAV_DATA[key];
+    const closed = new Set(data.closed), limited = new Set(data.limited);
+    const lines = [];
+    data.sections.forEach(function(row, section) {
+      if (closed.has(row[3])) return; // not open to this vehicle at all
+      row.slice(4).forEach(function(text) { lines.push({ section: section, coords: decodeLine(text) }); });
+    });
+    const access = attachPlaces(lines);
+
+    const uses = new Map();
+    lines.forEach(function(line) {
+      line.keys = line.coords.map(coordKey);
+      line.keys.forEach(function(k, i) {
+        const end = i === 0 || i === line.keys.length - 1;
+        uses.set(k, (uses.get(k) || 0) + (end ? 2 : 1));
+      });
+    });
+    data.bans.forEach(function(b) { uses.set(b[0] + ',' + b[1], 2); });
+    access.forEach(function(a) { if (a) uses.set(coordKey(a.at), 2); });
+
+    const graph = { key: key, ids: new Map(), nodes: [], out: [], edges: [], bans: new Map(), access: access };
+    function node(k, coord) {
+      let id = graph.ids.get(k);
+      if (id === undefined) {
+        id = graph.nodes.length;
+        graph.ids.set(k, id); graph.nodes.push(coord); graph.out.push([]);
+      }
+      return id;
+    }
+    lines.forEach(function(line) {
+      let start = 0;
+      for (let i = 1; i < line.coords.length; i++) {
+        if (uses.get(line.keys[i]) < 2) continue;
+        const coords = line.coords.slice(start, i + 1);
+        const a = node(line.keys[start], coords[0]), b = node(line.keys[i], coords[coords.length - 1]);
+        const e = graph.edges.length, row = data.sections[line.section];
+        graph.edges.push({
+          a: a, b: b, coords: coords, section: line.section, name: row[0], limited: limited.has(row[3]),
+          km: turf.length(turf.lineString(coords), { units: 'kilometers' })
+        });
+        graph.out[a].push(e * 2);
+        if (!RAMP.test(data.names[row[0]])) graph.out[b].push(e * 2 + 1);
+        start = i;
+      }
+    });
+    data.bans.forEach(function(b) {
+      const id = graph.ids.get(b[0] + ',' + b[1]);
+      if (id === undefined) return;
+      if (!graph.bans.has(id)) graph.bans.set(id, []);
+      graph.bans.get(id).push({ kind: b[2], into: b[3], from: b[4] });
+    });
+    return graph;
+  }
+
+  // Finds where each place meets the network, and makes that spot a point on the line.
+  function attachPlaces(lines) {
+    const hits = PLACES.map(function(place) {
+      const lat = place[1], lon = place[2], kx = Math.cos(lat * Math.PI / 180);
+      let best = null, bestD = Infinity;
+      lines.forEach(function(line, n) {
+        const c = line.coords;
+        for (let i = 1; i < c.length; i++) {
+          const ax = (c[i - 1][0] - lon) * kx, ay = c[i - 1][1] - lat;
+          const dx = (c[i][0] - lon) * kx - ax, dy = c[i][1] - lat - ay;
+          const q = dx * dx + dy * dy;
+          const t = q ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / q)) : 0;
+          const d = (ax + t * dx) * (ax + t * dx) + (ay + t * dy) * (ay + t * dy);
+          if (d < bestD) { bestD = d; best = { line: n, i: i, t: t }; }
+        }
+      });
+      const c = lines[best.line].coords, a = c[best.i - 1], b = c[best.i];
+      best.at = [a[0] + best.t * (b[0] - a[0]), a[1] + best.t * (b[1] - a[1])]
+        .map(function(v) { return Math.round(v * 1e5) / 1e5; });
+      best.km = turf.distance([lon, lat], best.at);
+      return best;
+    });
+    // Insert from the far end of each line, so earlier positions stay valid.
+    hits.filter(function(h) { return h.km <= MAX_ACCESS_KM; })
+      .sort(function(p, q) { return q.line - p.line || q.i - p.i || q.t - p.t; })
+      .forEach(function(h) {
+        const c = lines[h.line].coords, k = coordKey(h.at);
+        if (k !== coordKey(c[h.i - 1]) && k !== coordKey(c[h.i])) c.splice(h.i, 0, h.at);
+      });
+    return hits;
   }
 
   // ---- From / To inputs ----
