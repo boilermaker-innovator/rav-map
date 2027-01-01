@@ -745,21 +745,53 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
   const NO_ROUTE = 'No legal route found on this network. Try a different vehicle class, or you may need a permit.';
   const routeResult = document.getElementById('routeResult');
 
+  function runRoute() {
+    clearRoute();
+    map.closePopup();
+    const inputs = [fromInput, toInput];
+    const stops = inputs.map(function(input) { return PLACES.indexOf(findPlace(input.value)); });
+    const bad = stops.indexOf(-1);
+    if (bad >= 0) {
+      const typed = inputs[bad].value.trim();
+      routeResult.textContent = typed ? '"' + typed + '" is not on the list yet. Pick a town from the suggestions.'
+                                      : 'Pick a town for both From and To.';
+      return;
+    }
+    const from = stops[0], to = stops[1];
+    if (from === to) { routeResult.textContent = 'From and To are the same place.'; return; }
+    const graph = getGraph(classSelect.value);
+    const far = stops.find(function(i) { return graph.access[i].km > MAX_ACCESS_KM; });
+    const route = far === undefined ? findRoute(graph, from, to) : null;
+    const info = route && describeRoute(graph, route);
+    if (info && info.km < route.startKm + route.endKm) {
+      routeResult.textContent = 'These two are too close together for this network: the nearest approved roads are ' +
+        (route.startKm + route.endKm).toFixed(1) + ' km away from them. Try a different vehicle class.';
+      return;
+    }
+    if (!route) {
+      routeResult.textContent = NO_ROUTE + (far === undefined ? '' : ' ' + PLACES[far][0] + ' is ' +
+        Math.round(graph.access[far].km) + ' km from the nearest road approved for this vehicle.');
+      return;
+    }
+    routeResult.innerHTML = routeHtml(info, route, from, to);
+    drawRoute(graph, route, from, to);
+  }
+
+  let wantRoute = false; // once a route has been asked for, changing vehicle asks again
   document.getElementById('routeForm').addEventListener('submit', function(e) {
     e.preventDefault();
-    clearRoute();
-    const from = PLACES.indexOf(findPlace(fromInput.value)), to = PLACES.indexOf(findPlace(toInput.value));
-    if (from < 0 || to < 0 || from === to) { routeResult.textContent = 'Pick two different towns from the list.'; return; }
-    const graph = getGraph(classSelect.value), route = findRoute(graph, from, to);
-    if (!route) { routeResult.textContent = NO_ROUTE; return; }
-    routeResult.innerHTML = routeHtml(describeRoute(graph, route), route, from, to);
-    drawRoute(graph, route, from, to);
+    [fromInput, toInput].forEach(function(input) { input.blur(); });
+    wantRoute = true;
+    runRoute();
   });
 
   Object.keys(CLASSES).sort(function(a, b) { return a - b; }).forEach(function(key) {
     classSelect.add(new Option(CLASSES[key].label, key, key === DEFAULT_CLASS, key === DEFAULT_CLASS));
   });
-  classSelect.addEventListener('change', function() { showClass(classSelect.value); });
+  classSelect.addEventListener('change', function() {
+    showClass(classSelect.value);
+    if (wantRoute) runRoute();
+  });
   new ResizeObserver(placeUnderTopbar).observe(topbar);
   showClass(classSelect.value); // the browser may restore an earlier choice on reload
 
