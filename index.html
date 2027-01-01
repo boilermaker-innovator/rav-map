@@ -151,6 +151,13 @@
     statusEl.className = 'status' + (isError ? ' error' : '');
   }
 
+  // ---- Popup helpers ----
+  const RAV_CLASS = '36.5m Road Train';
+  function esc(v) {
+    return String(v).replace(/[&<>"']/g, function(c) { return '&#' + c.charCodeAt(0) + ';'; });
+  }
+  function fmtSlk(v) { return Number(v).toFixed(2); }
+
   // ---- Load the GeoJSON ----
   function loadLayer(data) {
     const layer = L.geoJSON(data, {
@@ -161,11 +168,12 @@
       },
       onEachFeature: function(feature, lyr) {
         const p = feature.properties || {};
-        const name = p.ROAD_NAME || p.RoadName || p.NAME || p.Name || 'Road segment';
-        const from = p.SLK_FROM || p.FromSLK || '';
-        const to   = p.SLK_TO   || p.ToSLK   || '';
-        let html = '<strong>' + name + '</strong>';
-        if (from !== '' || to !== '') html += '<br>SLK ' + from + ' &rarr; ' + to;
+        // Real MRWA fields are START_SLK / END_SLK (not SLK_FROM / SLK_TO).
+        // SLK 0 is a valid start, so test for null rather than truthiness.
+        const hasSlk = p.START_SLK != null && p.END_SLK != null;
+        const html = '<strong>' + esc(p.ROAD_NAME || 'Unnamed road') + '</strong>' +
+          '<br>RAV class: ' + esc(RAV_CLASS) +
+          '<br>SLK: ' + (hasSlk ? fmtSlk(p.START_SLK) + ' &rarr; ' + fmtSlk(p.END_SLK) + ' km' : 'not recorded');
         lyr.bindPopup(html);
       }
     }).addTo(map);
