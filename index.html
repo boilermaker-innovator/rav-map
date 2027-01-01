@@ -444,6 +444,154 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
     return hits;
   }
 
+  // ---- Routing ----
+  // Dijkstra over directions of travel rather than junctions, because whether a turn
+  // is allowed depends on the road the truck arrives on. Each step also carries a
+  // phase: 0 = still on limited-access roads at the start, 1 = on general roads,
+  // 2 = on limited-access roads at the finish. Those roads can't be a through route,
+  // so 2 never goes back to 1.
+  const LIMITED_COST = 20; // makes limited-access roads a last resort
+  const ACCESS_COST = 5;   // prefer joining the network close to the town
+
+  function bearing(from, to) {
+    return Math.atan2((to[0] - from[0]) * Math.cos(from[1] * Math.PI / 180), to[1] - from[1]) * 180 / Math.PI;
+  }
+  // Heading leaving (or arriving at) a junction, judged about 20 m out.
+  function heading(edge, reverse, arriving) {
+    const c = edge.coords, fromEnd = reverse !== arriving, n = c.length;
+    const at = fromEnd ? c[n - 1] : c[0];
+    let p = at;
+    for (let i = 1; i < n; i++) {
+      p = fromEnd ? c[n - 1 - i] : c[i];
+      if (Math.abs(p[0] - at[0]) + Math.abs(p[1] - at[1]) > 0.0002) break;
+    }
+    return arriving ? bearing(p, at) : bearing(at, p);
+  }
+  function turnAngle(graph, d1, d2) { // negative = left, positive = right
+    const out = heading(graph.edges[d2 >> 1], !!(d2 & 1), false), into = heading(graph.edges[d1 >> 1], !!(d1 & 1), true);
+    return ((out - into + 540) % 360) - 180;
+  }
+  function turnAllowed(graph, at, d1, d2) {
+    if ((d1 ^ d2) === 1) return false; // no U-turn on the same road
+    const e1 = graph.edges[d1 >> 1], e2 = graph.edges[d2 >> 1];
+    const bans = graph.bans.get(at);
+    if (!bans && graph.out[at].length < 2) return true;
+    const angle = turnAngle(graph, d1, d2);
+    if (Math.abs(angle) > 165) return false; // doubling back at a junction is a U-turn too
+    return !bans || !bans.some(function(b) {
+      if (b.kind === 'X') return true;
+      if (b.kind === '?') return false; // shown to the driver instead
+      if (b.into === -1 ? e1.name === e2.name : b.into !== e2.name) return false;
+      if (b.from === -1 ? e1.name === e2.name : b.from !== e1.name) return false;
+      return b.kind === 'A' || (b.kind === 'L' ? angle < -15 : angle > 15);
+    });
+  }
+
+  function makeHeap() {
+    const items = [], costs = [];
+    function swap(i, j) {
+      const a = items[i], c = costs[i];
+      items[i] = items[j]; costs[i] = costs[j]; items[j] = a; costs[j] = c;
+    }
+    return {
+      push: function(item, cost) {
+        let i = items.push(item) - 1;
+        costs.push(cost);
+        while (i && costs[(i - 1) >> 1] > costs[i]) { swap(i, (i - 1) >> 1); i = (i - 1) >> 1; }
+      },
+      pop: function() {
+        if (!items.length) return null;
+        swap(0, items.length - 1);
+        const top = { item: items.pop(), cost: costs.pop() };
+        for (let i = 0; ;) {
+          let j = 2 * i + 1;
+          if (j >= items.length) break;
+          if (j + 1 < items.length && costs[j + 1] < costs[j]) j++;
+          if (costs[i] <= costs[j]) break;
+          swap(i, j); i = j;
+        }
+        return top;
+      }
+    };
+  }
+
+  // Junctions where a trip can join or leave the network for a place: the closest
+  // point, plus any others nearly as close in case that one is a dead end.
+  function accessNodes(graph, place) {
+    const hit = graph.access[place], town = [PLACES[place][2], PLACES[place][1]], found = new Map();
+    if (hit.km > MAX_ACCESS_KM) return found;
+    const reach = Math.min(hit.km + 1, MAX_ACCESS_KM), deg = reach / 90;
+    graph.nodes.forEach(function(c, id) {
+      if (Math.abs(c[0] - town[0]) > deg * 1.3 || Math.abs(c[1] - town[1]) > deg) return;
+      const km = turf.distance(town, c);
+      if (km <= reach) found.set(id, km);
+    });
+    found.set(graph.ids.get(coordKey(hit.at)), hit.km);
+    return found;
+  }
+
+  // Returns { dirs, startKm, endKm } or null if the places are not connected.
+  function findRoute(graph, from, to) {
+    const starts = accessNodes(graph, from), ends = accessNodes(graph, to);
+    if (!starts.size || !ends.size) return null;
+    const size = graph.edges.length * 2 * 3, FINISH = size;
+    const cost = new Float64Array(size + 1).fill(Infinity), previous = new Int32Array(size + 1).fill(-1);
+    const heap = makeHeap();
+    function relax(state, c, before) {
+      if (c < cost[state]) { cost[state] = c; previous[state] = before; heap.push(state, c); }
+    }
+    function step(d, phase, c, before) {
+      const edge = graph.edges[d >> 1];
+      const next = edge.limited ? (phase === 0 ? 0 : 2) : (phase === 2 ? -1 : 1);
+      if (next >= 0) relax(d * 3 + next, c + edge.km * (edge.limited ? LIMITED_COST : 1), before);
+    }
+    starts.forEach(function(km, id) {
+      graph.out[id].forEach(function(d) { step(d, 0, km * ACCESS_COST, -1); });
+    });
+    for (let top; (top = heap.pop());) {
+      const state = top.item;
+      if (top.cost > cost[state]) continue;
+      if (state === FINISH) break;
+      const d = Math.floor(state / 3), edge = graph.edges[d >> 1], at = d & 1 ? edge.a : edge.b;
+      if (ends.has(at)) relax(FINISH, top.cost + ends.get(at) * ACCESS_COST, state);
+      graph.out[at].forEach(function(next) {
+        if (turnAllowed(graph, at, d, next)) step(next, state % 3, top.cost, state);
+      });
+    }
+    if (previous[FINISH] < 0) return null;
+    const dirs = [];
+    for (let st = previous[FINISH]; st >= 0; st = previous[st]) dirs.unshift(Math.floor(st / 3));
+    const first = graph.edges[dirs[0] >> 1], last = graph.edges[dirs[dirs.length - 1] >> 1];
+    return {
+      dirs: dirs,
+      startKm: starts.get(dirs[0] & 1 ? first.b : first.a),
+      endKm: ends.get(dirs[dirs.length - 1] & 1 ? last.a : last.b)
+    };
+  }
+
+  // Totals, the conditions met on the way, and turn rules that could not be read.
+  function describeRoute(graph, route) {
+    const data = RAV_DATA[graph.key], sections = new Map(), checks = new Set();
+    let km = 0;
+    route.dirs.forEach(function(d, i) {
+      const edge = graph.edges[d >> 1];
+      km += edge.km;
+      if (data.sections[edge.section][3] >= 0) sections.set(edge.section, (sections.get(edge.section) || 0) + edge.km);
+      if (!i) return;
+      const before = graph.edges[route.dirs[i - 1] >> 1], at = d & 1 ? edge.b : edge.a;
+      if (before.name !== edge.name) (graph.bans.get(at) || []).forEach(function(b) {
+        if (b.kind === '?') checks.add((b.from ? b.from + ': ' : '') + b.into);
+      });
+    });
+    return {
+      km: km, checks: Array.from(checks),
+      conditions: Array.from(sections, function(entry) {
+        const row = data.sections[entry[0]];
+        return { name: data.names[row[0]], km: entry[1], items: data.conditions[row[3]], limited: data.limited.includes(row[3]) };
+      })
+    };
+  }
+
   // ---- From / To inputs ----
   // Freight destinations that can be routed between.
   const PLACES = [
@@ -537,11 +685,16 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
   }
   const fromInput = setUpInput('fromInput', 'fromList');
   const toInput = setUpInput('toInput', 'toList');
+  const NO_ROUTE = 'No legal route found on this network. Try a different vehicle class, or you may need a permit.';
   const routeResult = document.getElementById('routeResult');
 
   document.getElementById('routeForm').addEventListener('submit', function(e) {
     e.preventDefault();
-    routeResult.textContent = 'Routing is coming next.';
+    const from = PLACES.indexOf(findPlace(fromInput.value)), to = PLACES.indexOf(findPlace(toInput.value));
+    if (from < 0 || to < 0 || from === to) { routeResult.textContent = 'Pick two different towns from the list.'; return; }
+    const graph = getGraph(classSelect.value), route = findRoute(graph, from, to);
+    if (!route) { routeResult.textContent = NO_ROUTE; return; }
+    routeResult.textContent = Math.round(describeRoute(graph, route).km) + ' km';
   });
 
   Object.keys(CLASSES).sort(function(a, b) { return a - b; }).forEach(function(key) {
