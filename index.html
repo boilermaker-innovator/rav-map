@@ -141,6 +141,12 @@
     max-height: 34vh; overflow-y: auto; overflow-wrap: anywhere;
   }
   #routeResult:empty { display: none; }
+  #routeResult .total { font-size: 17px; }
+  #routeResult .warn { color: #9a3412; margin-top: 3px; }
+  #routeResult summary { min-height: 44px; line-height: 44px; font-size: 15px; font-weight: 600; color: #166534; cursor: pointer; }
+  #routeResult p { margin: 8px 0 2px; }
+  #routeResult ul { margin: 0; padding-left: 18px; }
+  #routeResult small { display: block; margin-top: 3px; color: #444; font-size: 12px; }
 
   /* No room for zoom buttons on the smallest phones; pinch still works */
   @media (max-width: 359px) { .leaflet-control-zoom { display: none; } }
@@ -592,6 +598,57 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
     };
   }
 
+  // ---- Showing a route ----
+  let routeLayer = null;
+
+  function clearRoute() {
+    if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
+    routeResult.textContent = '';
+  }
+
+  function drawRoute(graph, route, from, to) {
+    const data = RAV_DATA[graph.key], casing = [], points = [];
+    route.dirs.forEach(function(d) {
+      const edge = graph.edges[d >> 1];
+      const coords = d & 1 ? edge.coords.slice().reverse() : edge.coords;
+      const latlngs = coords.map(function(c) { return [c[1], c[0]]; });
+      // The blue line has an orange edge where conditions apply, white elsewhere.
+      casing.push(L.polyline(latlngs, {
+        interactive: false, weight: 12, opacity: 1,
+        color: data.sections[edge.section][3] >= 0 ? '#ea580c' : '#ffffff'
+      }));
+      latlngs.forEach(function(p) { points.push(p); });
+    });
+    const line = L.polyline(points, { interactive: false, color: '#0a6cff', weight: 6, opacity: 1 });
+    routeLayer = L.featureGroup(casing.concat(line, [from, to].map(function(i) {
+      return L.marker([PLACES[i][1], PLACES[i][2]], { interactive: false, keyboard: false })
+        .bindTooltip(esc(PLACES[i][0]), { permanent: true, direction: 'top', offset: [-15, -14], className: 'stop-label' });
+    }))).addTo(map);
+    map.fitBounds(routeLayer.getBounds(), overlayPadding());
+  }
+
+  function routeHtml(info, route, from, to) {
+    const n = info.conditions.length;
+    let html = '<strong class="total">' + Math.round(info.km).toLocaleString('en-AU') + ' km</strong> &middot; ' +
+      n + ' conditions-apply segment' + (n === 1 ? '' : 's');
+    [[route.startKm, 'starts', from], [route.endKm, 'ends', to]].forEach(function(gap) {
+      if (gap[0] >= 1) html += '<div class="warn">Route ' + gap[1] + ' ' + gap[0].toFixed(1) + ' km from ' + esc(PLACES[gap[2]][0]) +
+        ', at the nearest approved road that connects.</div>';
+    });
+    const limited = info.conditions.filter(function(c) { return c.limited; }).length;
+    if (limited) html += '<div class="warn">The start or finish uses a road with limited access. Read its conditions.</div>';
+    if (n || info.checks.length) {
+      html += '<details><summary>' + (n ? 'Read the conditions' : 'Turn rules to check') + '</summary>';
+      html += info.checks.length ? '<p><strong>Turn rules to check yourself</strong></p><ul><li>' + info.checks.map(esc).join('</li><li>') + '</li></ul>' : '';
+      info.conditions.forEach(function(c) {
+        html += '<p><strong>' + esc(c.name) + '</strong> (' + (c.km < 1 ? 'under 1' : Math.round(c.km)) + ' km)</p><ul><li>' +
+          c.items.map(esc).join('</li><li>') + '</li></ul>';
+      });
+      html += '</details>';
+    }
+    return html + '<small>Shortest by distance. Roadworks, closures and some one-way streets are not checked.</small>';
+  }
+
   // ---- From / To inputs ----
   // Freight destinations that can be routed between.
   const PLACES = [
@@ -690,11 +747,13 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
 
   document.getElementById('routeForm').addEventListener('submit', function(e) {
     e.preventDefault();
+    clearRoute();
     const from = PLACES.indexOf(findPlace(fromInput.value)), to = PLACES.indexOf(findPlace(toInput.value));
     if (from < 0 || to < 0 || from === to) { routeResult.textContent = 'Pick two different towns from the list.'; return; }
     const graph = getGraph(classSelect.value), route = findRoute(graph, from, to);
     if (!route) { routeResult.textContent = NO_ROUTE; return; }
-    routeResult.textContent = Math.round(describeRoute(graph, route).km) + ' km';
+    routeResult.innerHTML = routeHtml(describeRoute(graph, route), route, from, to);
+    drawRoute(graph, route, from, to);
   });
 
   Object.keys(CLASSES).sort(function(a, b) { return a - b; }).forEach(function(key) {
