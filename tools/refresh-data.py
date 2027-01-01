@@ -16,7 +16,9 @@ import datetime, html, json, math, os, re, time, urllib.request
 TOLERANCE_M = 3
 # class -> (ArcGIS item id, layer number): with conditions, without conditions
 SOURCES = {
+    "27.5": [("b0d3157783c548b6bad88d84b2c0bab0", 695), ("2ddc73c008c34a8ebaae2c11ac4eac50", 696)],
     "36.5": [("5e4de9bfa6c1482c85a17950f06c7ab8", 700), ("6c3282c8b3604362aa64f1ec579707b1", 701)],
+    "53.5": [("2a36faf370954d65965db64d02a879ab", 705), ("acdfe3abfcb3440a981e5923d985a016", 706)],
 }
 URL = "https://hub.arcgis.com/api/download/v1/items/%s/geojson?layers=%d"
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "index.html")
