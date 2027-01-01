@@ -107,6 +107,14 @@
     font-size: 13px;
   }
   #searchMsg:empty { display: none; }
+
+  /* Very narrow phones: vehicle class on its own row above the search box */
+  @media (max-width: 359px) {
+    #topbar { flex-wrap: wrap; }
+    #classSelect, #searchForm { flex: 1 0 100%; margin: 0; }
+    #searchMsg { margin-left: 56px; } /* clear of the zoom buttons */
+    .leaflet-top { top: calc(112px + env(safe-area-inset-top)); }
+  }
 </style>
 </head>
 <body>
@@ -227,10 +235,15 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
   }
 
   function lineStyle(feature) {
-    const limited = feature.properties.CONDITIONS;
-    return { color: limited ? '#ea580c' : '#16a34a', weight: limited ? 4 : 3, opacity: 0.9 };
+    // Thinner when zoomed out, or the whole state blurs into one block.
+    const weight = map.getZoom() < 7 ? 1.5 : map.getZoom() < 9 ? 2.5 : 4;
+    return { color: feature.properties.CONDITIONS ? '#ea580c' : '#16a34a', weight: weight, opacity: 0.9 };
   }
-  const HIT_STYLE = { weight: 9, opacity: 1 }; // thicker only: colour must still show conditions
+  map.on('zoomend', function() {
+    activeLayer.setStyle(lineStyle);
+    highlighted.forEach(function(l) { l.setStyle(HIT_STYLE); });
+  });
+  const HIT_STYLE = { weight: 8, opacity: 1 }; // thicker only: colour must still show conditions
   const classSelect = document.getElementById('classSelect');
   const builtLayers = {}; // each class is built once, the first time it is shown
   let activeLayer = null;
@@ -250,8 +263,8 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
   function buildLayer(key) {
     return L.geoJSON(toGeoJSON(RAV_DATA[key]), { style: lineStyle })
       .bindPopup(function(l) { return popupHtml(key, l.feature.properties); }, {
-        maxWidth: Math.min(240, window.innerWidth - 145), maxHeight: 260,
-        autoPanPaddingTopLeft: [62, 70], autoPanPaddingBottomRight: [10, 130]
+        maxWidth: Math.min(240, window.innerWidth - 145), maxHeight: Math.min(260, window.innerHeight - 370),
+        autoPanPaddingTopLeft: [62, window.innerWidth < 360 ? 114 : 70], autoPanPaddingBottomRight: [10, 145]
       });
   }
 
@@ -262,7 +275,7 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
       map.removeLayer(activeLayer);
     }
     activeLayer = builtLayers[key] || (builtLayers[key] = buildLayer(key));
-    activeLayer.addTo(map);
+    activeLayer.setStyle(lineStyle).addTo(map); // zoom may have changed since it was built
     document.getElementById('legendName').textContent = CLASSES[key].label;
     document.getElementById('legendDetail').textContent = CLASSES[key].detail;
   }
