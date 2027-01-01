@@ -638,6 +638,15 @@ const RTA_DATA = {"type":"FeatureCollection","features":[{"type":"Feature","prop
     routeResult.textContent = '';
   }
 
+  function stopMarker(i) {
+    return L.marker([PLACES[i][1], PLACES[i][2]], { interactive: false, keyboard: false, zIndexOffset: 1000 })
+      .bindTooltip(esc(PLACES[i][0]), { permanent: true, direction: 'top', offset: [-15, -14], className: 'stop-label' });
+  }
+
+  function fitRouteLayer() {
+    map.fitBounds(routeLayer.getBounds(), Object.assign({ maxZoom: 13 }, overlayPadding()));
+  }
+
   function drawRoute(graph, route, from, to) {
     const data = RAV_DATA[graph.key], casing = [], points = [];
     route.dirs.forEach(function(d) {
@@ -652,11 +661,8 @@ const RTA_DATA = {"type":"FeatureCollection","features":[{"type":"Feature","prop
       latlngs.forEach(function(p) { points.push(p); });
     });
     const line = L.polyline(points, { interactive: false, color: '#0a6cff', weight: 6, opacity: 1 });
-    routeLayer = L.featureGroup(casing.concat(line, [from, to].map(function(i) {
-      return L.marker([PLACES[i][1], PLACES[i][2]], { interactive: false, keyboard: false, zIndexOffset: 1000 })
-        .bindTooltip(esc(PLACES[i][0]), { permanent: true, direction: 'top', offset: [-15, -14], className: 'stop-label' });
-    }))).addTo(map);
-    map.fitBounds(routeLayer.getBounds(), overlayPadding());
+    routeLayer = L.featureGroup(casing.concat(line, stopMarker(from), stopMarker(to))).addTo(map);
+    fitRouteLayer();
   }
 
   function routeHtml(info, route, from, to) {
@@ -774,7 +780,7 @@ const RTA_DATA = {"type":"FeatureCollection","features":[{"type":"Feature","prop
   }
   const fromInput = setUpInput('fromInput', 'fromList');
   const toInput = setUpInput('toInput', 'toList');
-  const NO_ROUTE = 'No legal route found on this network. Try a different vehicle class, or you may need a permit.';
+  const NO_ROUTE = 'No legal route on this network. See the RTA pins \u2014 you may need to break down or assemble there.';
   const routeResult = document.getElementById('routeResult');
 
   function runRoute() {
@@ -792,8 +798,7 @@ const RTA_DATA = {"type":"FeatureCollection","features":[{"type":"Feature","prop
     const from = stops[0], to = stops[1];
     if (from === to) { routeResult.textContent = 'From and To are the same place.'; return; }
     const graph = getGraph(classSelect.value);
-    const far = stops.find(function(i) { return graph.access[i].km > MAX_ACCESS_KM; });
-    const route = far === undefined ? findRoute(graph, from, to) : null;
+    const route = findRoute(graph, from, to);
     const info = route && describeRoute(graph, route);
     if (info && info.km < route.startKm + route.endKm) {
       routeResult.textContent = 'These two are too close together for this network: the nearest approved roads are ' +
@@ -801,8 +806,10 @@ const RTA_DATA = {"type":"FeatureCollection","features":[{"type":"Feature","prop
       return;
     }
     if (!route) {
-      routeResult.textContent = NO_ROUTE + (far === undefined ? '' : ' ' + PLACES[far][0] + ' is ' +
-        Math.round(graph.access[far].km) + ' km from the nearest road approved for this vehicle.');
+      routeResult.textContent = NO_ROUTE;
+      // Show the area between the two towns, so the pins to look at are on screen.
+      routeLayer = L.featureGroup(stops.map(stopMarker)).addTo(map);
+      fitRouteLayer();
       return;
     }
     routeResult.innerHTML = routeHtml(info, route, from, to);
