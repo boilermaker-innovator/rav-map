@@ -4,32 +4,37 @@
 Usage, from the repo root:   python3 tools/refresh-data.py
 Needs only Python 3. The website itself has no build step; this is a helper.
 
-For each vehicle class it downloads the "With Conditions" and "Without
+For each network it downloads the "With Conditions" and "Without
 Conditions" GeoJSON layers from the Main Roads WA Open Data portal, then:
   - keeps only the fields the map uses
   - drops points that move the line by less than TOLERANCE_M metres
-  - rounds coordinates to 5 decimals (about 1 m)
+  - rounds coordinates to 5 decimals (about 1 m) and encodes them compactly
 and rewrites the block between the RAV-DATA markers in index.html.
 """
 import datetime, html, json, math, os, re, time, urllib.request
 
 TOLERANCE_M = 3
-# class -> (ArcGIS item id, layer number): with conditions, without conditions
+# RAV_DATA key -> network name, then (ArcGIS item id, layer number) for the
+# "With Conditions" and "Without Conditions" halves. The name is checked against
+# the download, so a wrong id cannot silently put the wrong network on the map.
 SOURCES = {
-    "27.5": [("b0d3157783c548b6bad88d84b2c0bab0", 695), ("2ddc73c008c34a8ebaae2c11ac4eac50", 696)],
-    "36.5": [("5e4de9bfa6c1482c85a17950f06c7ab8", 700), ("6c3282c8b3604362aa64f1ec579707b1", 701)],
-    "53.5": [("2a36faf370954d65965db64d02a879ab", 705), ("acdfe3abfcb3440a981e5923d985a016", 706)],
+    "2": ("Tandem Drive Network 2", ("65783aebb0c4475ba3505d82963e66c4", 36), ("84224c8f1499489b98e2d7e61269a96e", 37)),
+    "36.5": ("36.5m Oversize Road Train Network", ("5e4de9bfa6c1482c85a17950f06c7ab8", 700), ("6c3282c8b3604362aa64f1ec579707b1", 701)),
+    "53.5": ("53.5m Oversize Road Train Network", ("2a36faf370954d65965db64d02a879ab", 705), ("acdfe3abfcb3440a981e5923d985a016", 706)),
 }
 URL = "https://hub.arcgis.com/api/download/v1/items/%s/geojson?layers=%d"
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "index.html")
 
 
-def download(item, layer):
+def download(network, access, item, layer):
     # The portal may answer with a "still preparing" message first, so retry.
     for attempt in range(10):
         with urllib.request.urlopen(URL % (item, layer), timeout=120) as r:
             data = json.load(r)
         if data.get("type") == "FeatureCollection" and data["features"]:
+            found = {(f["properties"]["NETWORK"], f["properties"]["ACCESS_TYPE"]) for f in data["features"]}
+            if found != {(network, access)}:
+                raise SystemExit("Layer %d is %s, expected %s %s. Nothing changed." % (layer, found, network, access))
             return data["features"]
         time.sleep(6)
     raise SystemExit("Main Roads WA did not return layer %d. index.html was not changed." % layer)
@@ -56,7 +61,23 @@ def simplify(points):
         if index is not None:
             keep.add(index)
             stack += [(a, index), (index, b)]
-    return [[round(points[i][0], 5), round(points[i][1], 5)] for i in sorted(keep)]
+    return [points[i] for i in sorted(keep)]
+
+
+def encode(points):
+    """Encoded polyline format, 5 decimals."""
+    out, last = [], (0, 0)
+    for lon, lat, *_ in points:
+        here = (round(lat * 1e5), round(lon * 1e5))
+        for a, b in zip(here, last):
+            v = (a - b) << 1
+            v = ~v if v < 0 else v
+            while v >= 32:
+                out.append(chr((32 | (v & 31)) + 63))
+                v >>= 5
+            out.append(chr(v + 63))
+        last = here
+    return "".join(out)
 
 
 def conditions(raw):
@@ -66,30 +87,34 @@ def conditions(raw):
     return [" ".join(i.split()) for i in items if i.strip()]
 
 
-def convert(feature, restricted):
-    p, g = feature["properties"], feature["geometry"]
-    props = {k: p[k] for k in ("ROAD_NAME", "START_SLK", "END_SLK")}
-    if restricted:
-        props["CONDITIONS"] = conditions(p.get("CONDITION")) or ["Conditions apply - see Main Roads WA"]
-    if g["type"] == "LineString":
-        coords = simplify(g["coordinates"])
-    elif g["type"] == "MultiLineString":
-        coords = [simplify(line) for line in g["coordinates"]]
-    else:
-        raise SystemExit("Unexpected geometry: " + g["type"])
-    return {"type": "Feature", "properties": props, "geometry": {"type": g["type"], "coordinates": coords}}
+def compact(restricted, general):
+    """Names and conditions repeat a lot, so store each once and refer to it by index."""
+    names, conds, sections = {}, {}, []
+    # General access first, so restricted sections draw on top.
+    for is_restricted, features in ((False, general), (True, restricted)):
+        for f in features:
+            p, g = f["properties"], f["geometry"]
+            if not g:
+                continue
+            if g["type"] not in ("LineString", "MultiLineString"):
+                raise SystemExit("Unexpected geometry: " + g["type"])
+            lines = [g["coordinates"]] if g["type"] == "LineString" else g["coordinates"]
+            c = -1
+            if is_restricted:
+                text = tuple(conditions(p.get("CONDITION"))) or ("Conditions apply - see Main Roads WA",)
+                c = conds.setdefault(text, len(conds))
+            name = names.setdefault(p["ROAD_NAME"], len(names))
+            sections.append([name, p["START_SLK"], p["END_SLK"], c] + [encode(simplify(l)) for l in lines])
+    return {"names": list(names), "conditions": list(conds), "sections": sections}
 
 
 def main():
     lines = []
-    for name, (restricted, general) in SOURCES.items():
-        # General access first, so restricted sections draw on top.
-        features = [convert(f, False) for f in download(*general) if f["geometry"]]
-        features += [convert(f, True) for f in download(*restricted) if f["geometry"]]
-        text = json.dumps({"type": "FeatureCollection", "features": features},
-                          separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
-        lines.append('RAV_DATA["%s"] = %s;' % (name, text))
-        print("%sm: %d sections, %.2f MB" % (name, len(features), len(text.encode()) / 1e6))
+    for key, (network, restricted, general) in SOURCES.items():
+        data = compact(download(network, "COND", *restricted), download(network, "GEN", *general))
+        text = json.dumps(data, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
+        lines.append('RAV_DATA["%s"] = %s;' % (key, text))
+        print("%s: %d sections, %.2f MB" % (network, len(data["sections"]), len(text.encode()) / 1e6))
 
     # Perth date, whatever machine this runs on.
     perth = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
