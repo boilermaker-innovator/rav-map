@@ -257,10 +257,12 @@ const RTA_DATA = {"type":"FeatureCollection","features":[{"type":"Feature","prop
 
   // Space taken by the overlays, so popups and searches land in the clear area.
   function overlayPadding() {
-    return {
-      paddingTopLeft: WIDE.matches ? [420, 80] : [30, topSpace() + 70],
-      paddingBottomRight: WIDE.matches ? [30, 40] : [30, document.getElementById('info').offsetHeight + 40]
-    };
+    if (WIDE.matches) return { paddingTopLeft: [420, 80], paddingBottomRight: [30, 40] };
+    const top = topSpace(), bottom = window.innerHeight - document.getElementById('info').getBoundingClientRect().top + 15;
+    // Leave 70px for the town labels, or less on tiny screens: with no room left
+    // over, Leaflet would zoom right in instead of out.
+    const label = Math.max(0, Math.min(70, window.innerHeight - bottom - top - 40));
+    return { paddingTopLeft: [30, top + label], paddingBottomRight: [30, bottom] };
   }
 
   // ---- Popup helpers ----
