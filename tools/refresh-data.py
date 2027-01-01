@@ -19,7 +19,7 @@ TOLERANCE_M = 3
 # the download, so a wrong id cannot silently put the wrong network on the map.
 SOURCES = {
     "2": ("Tandem Drive Network 2", ("65783aebb0c4475ba3505d82963e66c4", 36), ("84224c8f1499489b98e2d7e61269a96e", 37)),
-    "36.5": ("36.5m Oversize Road Train Network", ("5e4de9bfa6c1482c85a17950f06c7ab8", 700), ("6c3282c8b3604362aa64f1ec579707b1", 701)),
+    "6": ("Tandem Drive Network 6", ("8e7b022d2239473a9a469087b1fd5060", 56), ("8a95a27360764d1da173fa972c480b40", 57)),
     "53.5": ("53.5m Oversize Road Train Network", ("2a36faf370954d65965db64d02a879ab", 705), ("acdfe3abfcb3440a981e5923d985a016", 706)),
 }
 URL = "https://hub.arcgis.com/api/download/v1/items/%s/geojson?layers=%d"
