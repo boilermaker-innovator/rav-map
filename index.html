@@ -44,8 +44,7 @@
 
   /* Mobile-first overlay: one bar across the top, one block across the bottom. */
   #topbar {
-    position: fixed; z-index: 1000; display: flex; gap: 8px; align-items: flex-start;
-    justify-content: space-between; pointer-events: none;
+    position: fixed; z-index: 1000; display: flex; flex-wrap: wrap; gap: 8px; pointer-events: none;
     top: calc(8px + env(safe-area-inset-top)); left: 8px; right: 8px;
   }
   #topbar > * { pointer-events: auto; }
@@ -64,14 +63,14 @@
     background: #16a34a; vertical-align: middle; margin-right: 6px;
   }
   .swatch.limited { background: #ea580c; }
-  .town-label { font-size: 15px; font-weight: 700; color: #111; padding: 4px 9px; }
+  .stop-label { font-size: 15px; font-weight: 700; color: #111; padding: 4px 9px; }
   .conds { margin-top: 6px; overflow-wrap: anywhere; } /* long email addresses must wrap */
   .conds ul { margin: 2px 0 0; padding-left: 16px; }
   #legend small { display: block; color: #444; font-size: 12px; margin-top: 2px; }
   #disclaimer { background: #fff1c4; border-left: 4px solid #d97706; padding: 7px 10px; }
 
   /* Leaflet: 44px touch targets, zoom buttons below the top bar */
-  .leaflet-top { top: calc(60px + env(safe-area-inset-top)); }
+  .leaflet-top { top: var(--under-topbar, 170px); }
   .leaflet-left .leaflet-control { margin-left: 8px; margin-top: 0; }
   .leaflet-bottom { bottom: env(safe-area-inset-bottom); }
   .leaflet-container .leaflet-control-zoom a { width: 44px; height: 44px; line-height: 44px; }
@@ -82,8 +81,8 @@
     #info { right: auto; width: 320px; }
   }
 
-  #classSelect, #jumpSelect {
-    flex: none; height: 44px; padding: 0 8px; border: 0; border-radius: 6px;
+  #classSelect {
+    flex: 1 1 0; min-width: 0; height: 44px; padding: 0 8px; border: 0; border-radius: 6px;
     background: #fff; color: #111; box-shadow: 0 1px 4px rgba(0,0,0,0.35);
     font: inherit; font-size: 16px; font-weight: 600; cursor: pointer;
   }
@@ -110,43 +109,40 @@
     background: #166534; color: #fff; font: inherit; font-weight: 600;
   }
 
-  /* Search box */
-  #searchForm {
-    flex: 0 1 300px; min-width: 0; margin: 0 0 0 auto;
-  }
-  .search-row { display: flex; box-shadow: 0 1px 4px rgba(0,0,0,0.35); border-radius: 6px; }
-  #searchInput {
-    flex: 1; min-width: 0; height: 44px; box-sizing: border-box;
-    border: 0; border-radius: 6px 0 0 6px; padding: 0 10px;
+  /* From / To */
+  #routeForm { flex: 1 0 100%; min-width: 0; margin: 0; }
+  .stops { display: flex; gap: 8px; }
+  .stop { flex: 1 1 0; min-width: 0; }
+  .stop input {
+    width: 100%; height: 44px; box-sizing: border-box; padding: 0 10px;
+    border: 0; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,0.35);
     font: inherit; font-size: 16px; /* 16px stops iOS zooming the page on focus */
   }
-  #searchBtn {
-    width: 48px; height: 44px; border: 0; border-radius: 0 6px 6px 0;
-    background: #166534; color: #fff; cursor: pointer;
+  .stops { position: relative; }
+  .suggest {
+    position: absolute; z-index: 2; top: 48px; left: 0; right: 0; margin: 0; padding: 0;
+    max-height: 264px; overflow-y: auto; list-style: none; background: #fff; border-radius: 6px;
+    box-shadow: 0 3px 12px rgba(0,0,0,0.4); font-size: 16px;
   }
-  #searchMsg {
-    margin-top: 6px; padding: 8px 10px; border-radius: 6px;
+  .suggest li { padding: 0 12px; line-height: 44px; cursor: pointer; border-bottom: 1px solid #eee; }
+  .suggest li[aria-selected="true"], .suggest li:hover { background: #dcfce7; }
+  #routeBtn {
+    display: block; width: 100%; height: 44px; margin-top: 8px; border: 0; border-radius: 6px;
+    background: #166534; color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.35);
+    font: inherit; font-size: 16px; font-weight: 600; cursor: pointer;
+  }
+  #routeResult {
+    margin-top: 8px; padding: 8px 10px; border-radius: 6px; font-size: 13px; line-height: 1.35;
     background: rgba(255,255,255,0.97); box-shadow: 0 1px 4px rgba(0,0,0,0.25);
-    font-size: 13px;
+    max-height: 34vh; overflow-y: auto; overflow-wrap: anywhere;
   }
-  #searchMsg:empty { display: none; }
+  #routeResult:empty { display: none; }
 
-  #classSelect { margin-right: auto; }
-  #searchForm { margin-left: 0; }
-
-  /* Phones: dropdowns and ? on the first row, full-width search on the second */
-  @media (max-width: 699px) {
-    #topbar { flex-wrap: wrap; }
-    #classSelect { order: 1; flex: 1 1 0; min-width: 0; margin: 0; }
-    #jumpSelect { order: 2; flex: 0 1 110px; min-width: 0; }
-    #helpBtn { order: 3; }
-    #searchForm { order: 4; flex: 1 0 100%; }
-    #searchMsg { margin-left: 56px; } /* clear of the zoom buttons */
-    .leaflet-top { top: calc(112px + env(safe-area-inset-top)); }
-  }
-  @media (max-width: 359px) {
-    #classSelect, #jumpSelect { font-size: 14px; padding: 0 4px; }
-    #jumpSelect { flex-basis: 84px; }
+  /* No room for zoom buttons on the smallest phones; pinch still works */
+  @media (max-width: 359px) { .leaflet-control-zoom { display: none; } }
+  @media (min-width: 700px) {
+    #topbar { right: auto; width: 380px; }
+    #info { right: auto; width: 320px; }
   }
 </style>
 </head>
@@ -156,20 +152,21 @@
 <div id="topbar">
 <select id="classSelect" aria-label="Vehicle class">
 </select>
-<select id="jumpSelect" aria-label="Jump to a town">
-  <option value="">Jump to:</option>
-</select>
-<form id="searchForm" role="search" autocomplete="off">
-  <div class="search-row">
-    <input id="searchInput" type="search" enterkeyhint="search"
-           placeholder="Road or town" aria-label="Search for a road or town">
-    <button id="searchBtn" type="submit" aria-label="Search">
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M12.5 12.5 18 18"/></svg>
-    </button>
-  </div>
-  <div id="searchMsg" role="status"></div>
-</form>
 <button id="helpBtn" type="button" aria-label="How to use this map">?</button>
+<form id="routeForm" autocomplete="off">
+  <div class="stops">
+    <div class="stop">
+      <input id="fromInput" type="text" placeholder="From" aria-label="From" role="combobox" aria-expanded="false" aria-controls="fromList" aria-autocomplete="list" autocorrect="off" spellcheck="false">
+      <ul id="fromList" class="suggest" role="listbox" aria-label="From" hidden></ul>
+    </div>
+    <div class="stop">
+      <input id="toInput" type="text" placeholder="To" aria-label="To" role="combobox" aria-expanded="false" aria-controls="toList" aria-autocomplete="list" autocorrect="off" spellcheck="false">
+      <ul id="toList" class="suggest" role="listbox" aria-label="To" hidden></ul>
+    </div>
+  </div>
+  <button id="routeBtn" type="submit">Find legal route</button>
+  <div id="routeResult" role="status"></div>
+</form>
 </div>
 <dialog id="help" aria-labelledby="helpTitle">
   <div class="help-body">
@@ -182,7 +179,7 @@
       <li><i class="swatch"></i><strong>Green roads</strong> = you're allowed, no conditions.</li>
       <li><i class="swatch limited"></i><strong>Orange roads</strong> = you're allowed, but tap for conditions.</li>
       <li><strong>No colour</strong> = NOT approved for that road with that vehicle.</li>
-      <li>Search for a town or road (box at the top), or pick one from "Jump to".</li>
+      <li>Type a From and To town at the top, then tap <strong>Find legal route</strong>.</li>
       <li>Always verify with Main Roads before travel.</li>
     </ul>
     <button id="helpOk" type="button">Got it</button>
@@ -229,13 +226,23 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
     maxZoom: 19
   }).addTo(map);
 
-  const TOP_SPACE = window.innerWidth < 700 ? 122 : 70; // the top bar is two rows on phones
+  // The top bar grows when a route result is shown, so measure it.
+  const topbar = document.getElementById('topbar');
+  const WIDE = window.matchMedia('(min-width: 700px)');
+  function topSpace() { return topbar.offsetTop + topbar.offsetHeight + 8; }
+  function placeUnderTopbar() {
+    document.documentElement.style.setProperty('--under-topbar', topSpace() + 'px');
+    Object.values(builtLayers).forEach(function(layer) {
+      layer.getPopup().options.autoPanPaddingTopLeft = popupSpace();
+    });
+  }
+  function popupSpace() { return WIDE.matches ? [400, 10] : [62, topSpace()]; }
 
   // Space taken by the overlays, so popups and searches land in the clear area.
   function overlayPadding() {
     return {
-      paddingTopLeft: [62, TOP_SPACE],
-      paddingBottomRight: [20, document.getElementById('info').offsetHeight + 40]
+      paddingTopLeft: WIDE.matches ? [420, 80] : [30, topSpace() + 70],
+      paddingBottomRight: WIDE.matches ? [30, 40] : [30, document.getElementById('info').offsetHeight + 40]
     };
   }
 
@@ -297,9 +304,7 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
   }
   map.on('zoomend', function() {
     activeLayer.setStyle(lineStyle);
-    highlighted.forEach(function(l) { l.setStyle(HIT_STYLE); });
   });
-  const HIT_STYLE = { weight: 7, opacity: 1 }; // thicker only: colour must still show conditions
   const classSelect = document.getElementById('classSelect');
   const builtLayers = {}; // each class is built once, the first time it is shown
   let activeLayer = null;
@@ -320,14 +325,12 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
     return L.geoJSON(toGeoJSON(RAV_DATA[key]), { style: lineStyle })
       .bindPopup(function(l) { return popupHtml(key, l.feature.properties); }, {
         maxWidth: Math.min(240, window.innerWidth - 145), maxHeight: Math.min(260, window.innerHeight - 370),
-        autoPanPaddingTopLeft: [62, TOP_SPACE], autoPanPaddingBottomRight: [10, 145]
+        autoPanPaddingTopLeft: popupSpace(), autoPanPaddingBottomRight: [10, 145]
       });
   }
 
   function showClass(key) {
     if (activeLayer) {
-      clearRoad(); // a town pin stays, so vehicles can be compared at the same place
-      searchMsg.textContent = '';
       map.closePopup();
       map.removeLayer(activeLayer);
     }
@@ -337,77 +340,8 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
     document.getElementById('legendDetail').textContent = CLASSES[key].detail;
   }
 
-  // ---- Search ----
-  // Roads are matched against the active layer. Towns go to Nominatim, only on
-  // submit (its usage policy forbids search-as-you-type).
-  const searchInput = document.getElementById('searchInput');
-  const searchMsg = document.getElementById('searchMsg');
-  const NO_MATCH = 'No match \u2014 try a road on the selected network';
-  const ABBREV = {
-    highway: 'hwy', road: 'rd', street: 'st', avenue: 'av', ave: 'av', drive: 'dr',
-    freeway: 'fwy', terrace: 'tce', parade: 'pde', crescent: 'cr', cres: 'cr',
-    court: 'ct', place: 'pl', boulevard: 'bvd', blvd: 'bvd', lane: 'ln',
-    track: 'trk', mount: 'mt', saint: 'st', north: 'n', south: 's', east: 'e', west: 'w'
-  };
-  const ROAD_WORD = / (hwy|rd|st|av|dr|fwy|tce|pde|cr|ct|pl|bvd|ln|trk|way|bypass|link|loop)( [nsew])?$/;
-  let searchId = 0;
-  map.on('popupopen', function() { searchMsg.textContent = ''; }); // keep popups readable
-  let highlighted = [];
-  let halo = null;       // blue glow under a found road
-  let townMarker = null; // labelled pin on a found town
-
-  function norm(v) {
-    return String(v || '').toLowerCase().replace(/['\u2019.]/g, '').split(/[^a-z0-9]+/)
-      .filter(Boolean).map(function(w) { return Object.hasOwn(ABBREV, w) ? ABBREV[w] : w; }).join(' ');
-  }
-
-  function clearRoad() {
-    highlighted.forEach(function(l) { activeLayer.resetStyle(l); });
-    highlighted = [];
-    if (halo) { map.removeLayer(halo); halo = null; }
-  }
-
-  function clearSearch() {
-    searchId++;
-    clearRoad();
-    if (townMarker) { map.removeLayer(townMarker); townMarker = null; }
-    searchMsg.textContent = '';
-  }
-
-  // Returns true if the road was found on the active layer.
-  function findRoad(query) {
-    const q = norm(query);
-    if (!activeLayer || !q) return false;
-    const exact = [], partial = [];
-    activeLayer.eachLayer(function(l) {
-      if (!l.getBounds) return;
-      const name = ' ' + norm(l.feature.properties.ROAD_NAME) + ' ';
-      if (name === ' ' + q + ' ') exact.push(l);
-      else if (name.indexOf(' ' + q) !== -1) partial.push(l);
-    });
-    const hits = exact.length ? exact : partial;
-    if (!hits.length) return false;
-    const bounds = L.latLngBounds([]);
-    const names = new Set();
-    hits.forEach(function(l) {
-      l.setStyle(HIT_STYLE).bringToFront();
-      bounds.extend(l.getBounds());
-      names.add(l.feature.properties.ROAD_NAME);
-    });
-    highlighted = hits;
-    // The glow goes underneath, so green and orange still show on the road itself.
-    halo = L.geoJSON(hits.map(function(l) { return l.feature; }), {
-      interactive: false,
-      style: { color: '#1d4ed8', weight: 18, opacity: 0.55 }
-    }).addTo(map).bringToBack();
-    map.fitBounds(bounds, Object.assign({ maxZoom: 14 }, overlayPadding()));
-    searchMsg.textContent = names.size === 1 ? 'Showing ' + names.values().next().value
-                                             : 'Showing ' + names.size + ' matching roads';
-    return true;
-  }
-
-  // Freight destinations for the "Jump to" list. Coordinates are stored here so
-  // jumping is instant and the ports and Muchea RTA, which are not towns, work too.
+  // ---- From / To inputs ----
+  // Freight destinations that can be routed between.
   const PLACES = [
     ['Perth', -31.9522, 115.8614], ['Fremantle Port', -32.0480, 115.7390], ['Kewdale', -31.9789, 115.9516],
     ['Muchea RTA', -31.5706, 115.9929], ['Mundijong', -32.2922, 115.9856], ['Geraldton', -28.7790, 114.6146],
@@ -421,71 +355,96 @@ RAV_DATA["10"] = {"names":["40 Mile Beach Access Rd","Abydos Pl","Agnew - Leinst
     ['Merredin', -31.4809, 118.2745]
   ];
 
-  function showPlace(name, lat, lon) {
-    map.setView([lat, lon], 12);
-    townMarker = L.marker([lat, lon], { interactive: false, keyboard: false }).addTo(map)
-      .bindTooltip(esc(name), { permanent: true, direction: 'top', offset: [-15, -14], className: 'town-label' });
-    searchMsg.textContent = 'Showing ' + name;
+  const ABBREV = { mount: 'mt', saint: 'st' };
+  function norm(v) {
+    return v.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+      .map(function(w) { return ABBREV[w] || w; }).join(' ');
+  }
+  function findPlace(text) {
+    const want = norm(text);
+    return PLACES.find(function(p) { return norm(p[0]) === want; });
   }
 
-  const jumpSelect = document.getElementById('jumpSelect');
-  PLACES.forEach(function(place, i) { jumpSelect.add(new Option(place[0], i)); });
-  jumpSelect.addEventListener('change', function() {
-    const place = PLACES[jumpSelect.value];
-    jumpSelect.value = ''; // back to "Jump to:", so the same place can be picked again
-    if (!place) return;
-    clearSearch();
-    searchInput.value = '';
-    map.closePopup();
-    showPlace.apply(null, place);
-  });
-
-  function findTown(query) {
-    const params = new URLSearchParams({
-      q: query, format: 'json', limit: 1, countrycodes: 'au',
-      featureType: 'settlement', viewbox: '112.5,-13.5,129.1,-35.5', bounded: 1
-    });
-    return fetch('https://nominatim.openstreetmap.org/search?' + params)
-      .then(function(r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.json();
-      });
-  }
-
-  document.getElementById('searchForm').addEventListener('submit', function(e) {
-    e.preventDefault();
-    const query = searchInput.value.trim();
-    clearSearch();
-    if (!query) return;
-    searchInput.blur(); // closes the phone keyboard
-    // "... Rd" / "... Hwy" can only be a road. Anything else tries towns first,
-    // so "Geraldton" finds the town rather than Geraldton-Mt Magnet Rd.
-    if (ROAD_WORD.test(' ' + norm(query))) {
-      if (!findRoad(query)) searchMsg.textContent = NO_MATCH;
-      return;
+  function setUpInput(inputId, listId) {
+    const input = document.getElementById(inputId), list = document.getElementById(listId);
+    let current = -1;
+    function close() {
+      list.hidden = true; current = -1;
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
     }
-    const known = PLACES.find(function(place) { return norm(place[0]) === norm(query); });
-    if (known) { showPlace.apply(null, known); return; }
-    const id = searchId;
-    searchMsg.textContent = 'Searching\u2026';
-    findTown(query).then(function(results) {
-      if (id !== searchId) return;
-      if (results.length) {
-        showPlace(results[0].display_name.split(',')[0], +results[0].lat, +results[0].lon);
-      } else if (!findRoad(query)) {
-        searchMsg.textContent = NO_MATCH;
-      }
-    }).catch(function(err) {
-      if (id !== searchId) return;
-      console.error(err);
-      if (!findRoad(query)) searchMsg.textContent = 'Town search is unavailable right now \u2014 try a road name';
+    function pick(name) { input.value = name; close(); }
+    function show(typing) {
+      const typed = norm(input.value), exact = findPlace(input.value);
+      // With nothing typed, or on returning to a place already chosen, offer the whole list.
+      const names = PLACES.map(function(p) { return p[0]; }).filter(function(n) {
+        return !typed || (exact && !typing) || (' ' + norm(n)).indexOf(' ' + typed) !== -1;
+      });
+      // Typed in full with nothing else to offer: get out of the way of the button.
+      if (typing && exact && names.length === 1) { close(); return; }
+      list.textContent = '';
+      names.forEach(function(n, i) {
+        const li = document.createElement('li');
+        li.id = listId + i; li.textContent = n;
+        li.setAttribute('role', 'option'); li.setAttribute('aria-selected', 'false');
+        list.appendChild(li);
+      });
+      current = -1;
+      list.scrollTop = 0;
+      list.hidden = !names.length;
+      input.setAttribute('aria-expanded', String(!list.hidden));
+      input.removeAttribute('aria-activedescendant');
+    }
+    function move(step) {
+      if (list.hidden) show(false);
+      const items = list.children;
+      if (!items.length) return;
+      if (current >= 0) items[current].setAttribute('aria-selected', 'false');
+      current = (current + step + items.length + (current < 0 && step < 0 ? 1 : 0)) % items.length;
+      items[current].setAttribute('aria-selected', 'true');
+      items[current].scrollIntoView({ block: 'nearest' });
+      input.setAttribute('aria-activedescendant', items[current].id);
+    }
+    input.addEventListener('focus', function() { input.select(); show(false); });
+    input.addEventListener('click', function() { if (list.hidden) show(false); });
+    input.addEventListener('input', function() { show(true); });
+    input.addEventListener('blur', close);
+    // The map swallows taps, so leaving the input by tapping it needs a nudge.
+    document.addEventListener('pointerdown', function(e) {
+      if (!input.parentNode.contains(e.target)) input.blur();
     });
+    input.addEventListener('keydown', function(e) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+      else if (e.key === 'Escape') close();
+      else if (e.key === 'Enter' && !list.hidden && !findPlace(input.value)) {
+        // Enter takes the marked suggestion, or the only one left.
+        const li = list.children[current] || (list.children.length === 1 && list.children[0]);
+        if (li) { e.preventDefault(); pick(li.textContent); }
+      } else if (e.key === 'Enter' && current >= 0) { e.preventDefault(); pick(list.children[current].textContent); }
+    });
+    // Keep focus in the input while the list is tapped or scrolled.
+    list.addEventListener('mousedown', function(e) { e.preventDefault(); });
+    list.addEventListener('click', function(e) {
+      const li = e.target.closest('li');
+      if (li) { pick(li.textContent); input.blur(); }
+    });
+    return input;
+  }
+  const fromInput = setUpInput('fromInput', 'fromList');
+  const toInput = setUpInput('toInput', 'toList');
+  const routeResult = document.getElementById('routeResult');
+
+  document.getElementById('routeForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    routeResult.textContent = 'Routing is coming next.';
   });
 
   Object.keys(CLASSES).sort(function(a, b) { return a - b; }).forEach(function(key) {
     classSelect.add(new Option(CLASSES[key].label, key, key === DEFAULT_CLASS, key === DEFAULT_CLASS));
   });
   classSelect.addEventListener('change', function() { showClass(classSelect.value); });
+  new ResizeObserver(placeUnderTopbar).observe(topbar);
   showClass(classSelect.value); // the browser may restore an earlier choice on reload
 
   // ---- Help panel ----
